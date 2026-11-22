@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    echo "Usage: sudo ./host/skyhook bootstrap | sudo ./host/skyhook lock \"\$SSH_CONNECTION\"" >&2
+    exit 2
+}
+
+fail() {
+    echo "Skyhook: $*" >&2
+    exit 1
+}
+
+case "${1:-}" in
+    bootstrap) [[ $# == 1 ]] || usage ;;
+    lock) [[ $# == 2 ]] || usage ;;
+    *) usage ;;
+esac
+
+[[ $EUID == 0 ]] || fail 'Run on the VPS with sudo.'
+# shellcheck source=/dev/null
+source /etc/os-release
+[[ $ID == debian && $VERSION_ID == 13 ]] || fail 'Expected Debian 13.'
+
+case "$1" in
+    bootstrap)
+        if ! command -v tailscale >/dev/null; then
+            apt-get update
+            apt-get install -y ca-certificates curl
+            repo=https://pkgs.tailscale.com/stable/debian
+            curl -fsSL "$repo/trixie.noarmor.gpg" -o /usr/share/keyrings/tailscale-archive-keyring.gpg
+            curl -fsSL "$repo/trixie.tailscale-keyring.list" -o /etc/apt/sources.list.d/tailscale.list
+            apt-get update
+        fi
+        apt-get install -y --no-upgrade nftables tailscale
+        systemctl enable --now tailscaled.service
+        ;;
+    lock)
+        systemctl is-active --quiet ssh.service || fail 'Expected an active ssh.service.'
+        systemctl is-enabled --quiet ssh.service || fail 'Expected ssh.service to start on boot.'
+        if systemctl is-active --quiet ssh.socket || systemctl is-enabled --quiet ssh.socket; then
+            fail 'Socket-activated SSH is not supported; use the stock ssh.service.'
+        fi
+        ssh_ports=$(/usr/sbin/sshd -T | awk '$1 == "port" { print $2 }')
+        [[ $ssh_ports == 22 ]] || fail 'Expected SSH to listen only on TCP/22.'
+
+        tailscale_ip=$(tailscale ip -4) || fail 'Join the tailnet before locking SSH.'
+        read -r peer _peer_port local_ip local_port extra <<< "$2"
+        [[ -n $peer && -n $tailscale_ip && $local_ip == "$tailscale_ip" && $local_port == 22 && -z $extra ]] ||
+            fail 'Run lock from a fresh SSH session to the Tailscale IPv4 address of this host.'
+        peer_route=$(ip -4 route get "$peer" from "$local_ip")
+        [[ " $peer_route " == *" dev tailscale0 "* ]] || fail 'The SSH peer must be reachable via tailscale0.'
+
+        assets=$(dirname -- "${BASH_SOURCE[0]}")
+        rules=/etc/skyhook/ssh-guard.nft
+        hook=/etc/systemd/system/ssh.service.d/skyhook.conf
+        # Publish complete files, and only activate the boot hook after the live rule succeeds.
+        install -Dm644 "$assets/ssh-guard.nft" "$rules.new"
+        install -Dm644 "$assets/ssh-guard.conf" "$hook.new"
+        /usr/sbin/nft --file "$rules.new"
+        mv -fT "$rules.new" "$rules"
+        mv -fT "$hook.new" "$hook"
+        systemctl daemon-reload
+        echo 'TCP/22 now requires tailscale0. Confirm a second private SSH login before closing this session.'
+        ;;
+esac

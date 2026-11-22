@@ -1,3 +1,7 @@
 # Skyhook
 
 A toolchain for building out my cloud computer, Titan.
+
+Start with [Titan's private administration runbook](docs/private-administration.md)
+to bring a fresh VPS under Skyhook management. The runbook includes the cost
+check, private SSH cutover, reboot checks, and console recovery.

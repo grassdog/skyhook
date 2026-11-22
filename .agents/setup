@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+missing=()
+for package in curl iproute2 nftables openssh-client python3 shellcheck util-linux; do
+    if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) != installed ]]; then
+        missing+=("$package")
+    fi
+done
+
+if ((${#missing[@]})); then
+    echo "Installing Skyhook tooling: ${missing[*]}"
+    sudo apt-get update
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confold "${missing[@]}"
+fi

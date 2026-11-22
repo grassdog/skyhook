@@ -1,0 +1,9 @@
+# Replace only Skyhook's table, in one transaction, including on first run.
+add table inet skyhook
+delete table inet skyhook
+table inet skyhook {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname != "tailscale0" tcp dport 22 drop
+    }
+}
