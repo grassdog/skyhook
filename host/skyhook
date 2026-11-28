@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: sudo ./host/skyhook bootstrap | sudo ./host/skyhook lock \"\$SSH_CONNECTION\"" >&2
+    echo "Usage: sudo ./host/skyhook bootstrap | sudo ./host/skyhook lock \"\$SSH_CONNECTION\" | sudo ./host/skyhook telecast" >&2
     exit 2
 }
 
@@ -12,7 +12,7 @@ fail() {
 }
 
 case "${1:-}" in
-    bootstrap) [[ $# == 1 ]] || usage ;;
+    bootstrap|telecast) [[ $# == 1 ]] || usage ;;
     lock) [[ $# == 2 ]] || usage ;;
     *) usage ;;
 esac
@@ -62,5 +62,21 @@ case "$1" in
         mv -fT "$hook.new" "$hook"
         systemctl daemon-reload
         echo 'TCP/22 now requires tailscale0. Confirm a second private SSH login before closing this session.'
+        ;;
+    telecast)
+        env_file=/etc/skyhook/telecast.env
+        [[ -f $env_file && ! -L $env_file && $(stat -c '%u:%g:%a' "$env_file") == 0:0:600 ]] ||
+            fail "Restore $env_file as a regular root:root file with mode 0600; see the Telecast runbook."
+        command -v podman >/dev/null || fail 'Install Podman as described in the Telecast runbook.'
+        podman image exists localhost/telecast:titan || fail 'Build localhost/telecast:titan as described in the Telecast runbook.'
+
+        assets=$(dirname -- "${BASH_SOURCE[0]}")
+        unit=/etc/containers/systemd/telecast.container
+        if ! cmp -s "$assets/telecast.container" "$unit"; then
+            install -Dm644 "$assets/telecast.container" "$unit.new"
+            mv -fT "$unit.new" "$unit"
+        fi
+        systemctl daemon-reload
+        systemctl start telecast.service
         ;;
 esac

@@ -1,0 +1,13 @@
+[Container]
+Image=localhost/telecast:titan
+Pull=never
+EnvironmentFile=/etc/skyhook/telecast.env
+# Serve connects to a loopback socket, not a container-runtime port forward.
+Network=host
+Exec=./bin/rails server --binding 127.0.0.1 --port 3000
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
