@@ -91,6 +91,70 @@ fees. Budget some headroom for variable charges and exchange rates.
 - Remove all temporary provider TCP/22 rules after validation, then confirm you
   can still log in privately. Private access needs no inbound public TCP/22 rule.
 
+## Restore non-root operator access after a rebuild
+
+1. Provision or recreate your named non-root account on the replacement VPS.
+   If the provider supplies only a bootstrap root login, use `adduser USERNAME`
+   with an unused name, then `usermod -aG sudo USERNAME`. Install your operator
+   device's **public** key in the new user's `~/.ssh/authorized_keys`. The user
+   should own `.ssh` and `authorized_keys`, with modes `0700` and `0600`
+   respectively. Keep SSH key-only.
+2. Follow the private cutover above. Verify the replacement VPS's host key
+   through the provider console before accepting it. From an authorized device,
+   open a fresh private SSH session as the non-root user (disable connection
+   sharing with `ssh -S none`), then run `sudo -k` and `sudo id -u`. Confirm the
+   command prints `0`. Confirm provider-console or rescue access and keep a
+   working privileged session open while changing SSH settings.
+3. If direct root SSH is still allowed, disable it with an OpenSSH drop-in
+   containing `PermitRootLogin no`. Validate before reloading; this example
+   refuses to overwrite a pre-existing file:
+
+   ```sh
+   sudo sh -c 'set -C; printf "%s\n" "PermitRootLogin no" > /etc/ssh/sshd_config.d/00-no-root-login.conf' &&
+   sudo /usr/sbin/sshd -t &&
+   sudo /usr/sbin/sshd -T | grep -x 'permitrootlogin no' &&
+   sudo systemctl reload ssh.service
+   ```
+
+4. From the authorized device, open another fresh private SSH session and
+   confirm non-root login and sudo still work. A fresh connection as `root` over
+   the same path must return `Permission denied`, not time out. If the non-root
+   check fails after adding the drop-in, use the open session or provider console
+   to remove only that new file, run `sudo /usr/sbin/sshd -t`, and reload
+   `ssh.service`. Keep public TCP/22 closed after cutover.
+
+## Connect from your Mac
+
+With [MagicDNS](https://tailscale.com/docs/features/magicdns) enabled for the
+tailnet, copy Titan's full DNS name from the Tailscale Machines page. Connect
+your Mac to the same tailnet and make sure **Use Tailscale DNS settings** is
+enabled in the Mac client. Titan can keep `--accept-dns=false`: only the client
+needs to resolve the name.
+
+Add this entry to `~/.ssh/config` on your Mac, replacing the example hostname
+with Titan's full DNS name and `operator` with your existing Titan login:
+
+```sshconfig
+Host titan
+    HostName titan.example-tailnet.ts.net
+    User operator
+```
+
+Use `ssh titan`. If SSH asks you to trust the host under its new name, check
+the fingerprint against the one you verified during bootstrap.
+
+### Use Rex over the same SSH connection
+
+Install Rex on Titan using the vendor's [Linux instructions](https://www.superlogical.com/rex/docs/linux/installation).
+Rex for Linux is in testing, and the install commands are shown after Discord
+sign-in. On Titan, run `rex server install` as your existing SSH user, **without
+sudo**, for a personal server that runs at boot and stays up after logout.
+
+From your Mac, check `ssh titan rex version`. In Rex for Mac, choose **Add
+Remote Host…** and enter `ssh://titan`. Rex uses your system SSH configuration
+and keys. This needs no separate Rex listener, Tailscale enrollment, Tailscale
+Serve, or new firewall rules. Leave public TCP/22 closed.
+
 ## Recover through the provider console
 
 If private SSH stops working, first check `systemctl status tailscaled ssh` and
