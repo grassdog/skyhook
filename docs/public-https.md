@@ -18,10 +18,24 @@ with `sudo` to administer Titan. Leave direct root SSH disabled.
    service. `host/Caddyfile` owns the full proxy configuration: make route
    changes there, not in `/etc/caddy/Caddyfile` on Titan. Repeat the same
    command to reapply it.
-3. Allow inbound TCP/80 and 443 in the provider firewall on the public IP
+3. If Titan's host firewall denies inbound traffic by default, also allow
+   TCP/80 and 443 there. On Titan with active UFW, use the rules below. Use the
+   actual public interface and address if they differ on a rebuilt host.
+   Keep UFW enabled and leave private access rules intact.
+
+   ```sh
+   sudo ufw allow in on enp1s0 proto tcp from 0.0.0.0/0 to 149.28.177.121 port 80
+   sudo ufw allow in on enp1s0 proto tcp from 0.0.0.0/0 to 149.28.177.121 port 443
+   sudo ufw status
+   ```
+
+   These rules allow only IPv4 web traffic. If Caddy works locally but public
+   requests and ACME challenges time out, check the host firewall as well as
+   the provider firewall.
+4. Allow inbound TCP/80 and 443 in the provider firewall on the public IP
    families you intend to use. Point an `A` record for `telecast.raygrasso.com`
    at Titan's public IPv4 address. Only add an `AAAA` record if public IPv6
-   routes to Titan and has the same intended ingress policy. If the DNS provider
+   routes to Titan and both firewalls allow the same web ports. If the DNS provider
    offers proxying, use DNS-only records so browsers reach Caddy directly.
    Caddy obtains and renews the public certificate, redirects HTTP to HTTPS,
    and forwards to the loopback backend at `127.0.0.1:3000`. Leave public
@@ -50,7 +64,8 @@ with `sudo` to administer Titan. Leave direct root SSH disabled.
    `sudo journalctl -u caddy.service -u telecast.service -b` on Titan.
 
 If the first public route needs to be withdrawn, close public TCP/80 and 443
-and remove the new DNS records. Neither action changes private Serve or Fly.
+at the provider firewall, remove any host firewall rules added for this route,
+and remove the new DNS records. This doesn't change private Serve or Fly.
 Once the proxy hosts more apps, remove only the affected hostname from the
 Caddyfile and reapply it instead of closing the shared ports.
 
