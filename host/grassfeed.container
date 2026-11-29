@@ -1,0 +1,15 @@
+[Container]
+Image=localhost/grassfeed:titan
+Pull=never
+EnvironmentFile=/etc/skyhook/grassfeed.env
+Network=grassfeed.network
+PublishPort=127.0.0.1:3001:8080
+User=1000:1000
+NoNewPrivileges=true
+DropCapability=all
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

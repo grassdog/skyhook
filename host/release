@@ -2,18 +2,25 @@
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
-active=localhost/telecast:titan
-previous=localhost/telecast:previous
-repo=ghcr.io/grassdog/telecast
-service=telecast.service
-container=systemd-telecast
+# The root-owned installed filename selects which app this invocation can release.
+case "${0##*/}" in
+    skyhook-telecast-release) app=telecast; port=3000 ;;
+    skyhook-grassfeed-release) app=grassfeed; port=3001 ;;
+    *) echo 'Invoke the installed app-specific release command.' >&2; exit 1 ;;
+esac
 
-fail() { echo "Telecast release: $*" >&2; exit 1; }
+active=localhost/$app:titan
+previous=localhost/$app:previous
+repo=ghcr.io/grassdog/$app
+service=$app.service
+container=systemd-$app
+
+fail() { echo "$app release: $*" >&2; exit 1; }
 image_id() { podman image inspect --format '{{.Id}}' "$1"; }
 running_id() { podman container inspect --format '{{if .State.Running}}{{.Image}}{{end}}' "$container"; }
 healthy() {
     local status
-    status=$(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/up) && [[ $status == 200 ]]
+    status=$(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/up") && [[ $status == 200 ]]
 }
 
 restart_and_check() {
@@ -31,11 +38,11 @@ restore_on_failure() {
     local result=$?
     trap - EXIT
     trap '' HUP INT TERM
-    echo 'Telecast release failed; restoring the prior image.' >&2
+    echo "$app release failed; restoring the prior image." >&2
     if podman tag "$old" "$active" && restart_and_check "$old"; then
-        echo "Restored Telecast image $old." >&2
+        echo "Restored $app image $old." >&2
     else
-        echo 'Telecast recovery failed; inspect telecast.service on Titan.' >&2
+        echo "$app recovery failed; inspect $service on Titan." >&2
     fi
     exit "$result"
 }
@@ -48,16 +55,16 @@ case "$#:${1:-}" in
         operation=deploy
         ;;
     1:rollback|1:status) operation=$1 ;;
-    *) fail 'Usage: telecast-release [rollback|status]' ;;
+    *) fail "Usage: skyhook-$app-release [rollback|status]" ;;
 esac
 exec </dev/null
 
-exec 9>/run/lock/skyhook-telecast-release.lock
-flock -w 120 9 || fail 'Another Telecast release is in progress.'
+exec 9>"/run/lock/skyhook-$app-release.lock"
+flock -w 120 9 || fail "Another $app release is in progress."
 
 if [[ $operation == status ]]; then
     running=$(running_id)
-    healthy || fail 'Telecast did not return HTTP 200.'
+    healthy || fail 'The readiness endpoint did not return HTTP 200.'
     podman image inspect --format 'Running image: {{.Id}} {{.RepoDigests}}' "$running"
     exit 0
 fi
@@ -65,17 +72,17 @@ fi
 old=$(image_id "$active")
 if [[ $operation == deploy ]]; then
     if [[ $(running_id) != "$old" ]] || ! healthy; then
-        fail 'Telecast has no healthy running baseline; recover it locally first.'
+        fail "$app has no healthy running baseline; recover it locally first."
     fi
     ref="$repo@$digest"
-    timeout 300 podman pull --quiet --authfile /etc/skyhook/telecast-registry.json "$ref"
+    timeout 300 podman pull --quiet --authfile "/etc/skyhook/$app-registry.json" "$ref"
     candidate=$(image_id "$ref")
 else
     candidate=$(image_id "$previous") || fail 'No local rollback image is available.'
 fi
 
 if [[ $candidate == "$old" && $(running_id) == "$old" ]] && healthy; then
-    echo "Telecast already runs image $candidate."
+    echo "$app already runs image $candidate."
     exit 0
 fi
 

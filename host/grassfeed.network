@@ -1,0 +1,5 @@
+[Network]
+NetworkName=grassfeed
+Subnet=10.208.54.0/24
+DisableDNS=true
+PodmanArgs=--interface-name=grassfeed0

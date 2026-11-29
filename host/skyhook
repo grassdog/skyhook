@@ -2,7 +2,8 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: sudo ./host/skyhook bootstrap | sudo ./host/skyhook lock \"\$SSH_CONNECTION\" | sudo ./host/skyhook telecast | sudo ./host/skyhook telecast-release | sudo ./host/skyhook proxy" >&2
+    echo 'Usage: sudo ./host/skyhook {bootstrap|telecast|telecast-release|grassfeed|grassfeed-release|proxy}' >&2
+    echo "       sudo ./host/skyhook lock \"\$SSH_CONNECTION\"" >&2
     exit 2
 }
 
@@ -12,7 +13,7 @@ fail() {
 }
 
 case "${1:-}" in
-    bootstrap|telecast|telecast-release|proxy) [[ $# == 1 ]] || usage ;;
+    bootstrap|telecast|telecast-release|grassfeed|grassfeed-release|proxy) [[ $# == 1 ]] || usage ;;
     lock) [[ $# == 2 ]] || usage ;;
     *) usage ;;
 esac
@@ -63,15 +64,16 @@ case "$1" in
         systemctl daemon-reload
         echo 'TCP/22 now requires tailscale0. Confirm a second private SSH login before closing this session.'
         ;;
-    telecast)
-        env_file=/etc/skyhook/telecast.env
+    telecast|grassfeed)
+        app=$1
+        env_file=/etc/skyhook/$app.env
         [[ -f $env_file && ! -L $env_file && $(stat -c '%u:%g:%a' "$env_file") == 0:0:600 ]] ||
-            fail "Restore $env_file as a regular root:root file with mode 0600; see the Telecast runbook."
-        command -v podman >/dev/null || fail 'Install Podman as described in the Telecast runbook.'
-        podman image exists localhost/telecast:titan || fail 'Build localhost/telecast:titan as described in the Telecast runbook.'
+            fail "Restore $env_file as a regular root:root file with mode 0600; see the $app runbook."
+        command -v podman >/dev/null || fail "Install Podman as described in the $app runbook."
+        podman image exists "localhost/$app:titan" || fail "Build localhost/$app:titan as described in the $app runbook."
 
         assets=$(dirname -- "${BASH_SOURCE[0]}")
-        for file in telecast.network telecast.container; do
+        for file in "$app.network" "$app.container"; do
             unit=/etc/containers/systemd/$file
             if ! cmp -s "$assets/$file" "$unit"; then
                 install -Dm644 "$assets/$file" "$unit.new"
@@ -79,22 +81,23 @@ case "$1" in
             fi
         done
         systemctl daemon-reload
-        systemctl start telecast.service
+        systemctl start "$app.service"
         ;;
-    telecast-release)
+    telecast-release|grassfeed-release)
+        app=${1%-release}
         assets=$(dirname -- "${BASH_SOURCE[0]}")
-        user=telecast-deploy
-        home=/var/lib/skyhook/telecast-deploy
+        user=$app-deploy
+        home=/var/lib/skyhook/$user
         install -d -o root -g root -m 0755 "$home" "$home/.ssh"
         if ! id "$user" >/dev/null 2>&1; then
             useradd --system --no-create-home --home-dir "$home" --shell /bin/sh "$user"
         fi
         [[ $(getent passwd "$user" | cut -d: -f6,7) == "$home:/bin/sh" && $(id -nG "$user") == "$user" ]] ||
-            fail 'The existing telecast-deploy account does not match the dedicated deploy account.'
-        helper=/usr/local/sbin/skyhook-telecast-release
-        install -o root -g root -m 0755 "$assets/telecast-release" "$helper.new"
+            fail "The existing $user account does not match the dedicated deploy account."
+        helper=/usr/local/sbin/skyhook-$app-release
+        install -o root -g root -m 0755 "$assets/release" "$helper.new"
         mv -fT "$helper.new" "$helper"
-        rule=/etc/sudoers.d/skyhook-telecast-release
+        rule=/etc/sudoers.d/skyhook-$app-release
         printf '%s ALL=(root) NOPASSWD:NOSETENV: %s ""\n' "$user" "$helper" > "$rule.new"
         chmod 0440 "$rule.new"
         visudo -cf "$rule.new"
