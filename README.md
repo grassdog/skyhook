@@ -7,3 +7,4 @@ to bring a fresh VPS under Skyhook management. The runbook includes the cost
 check, private SSH cutover, reboot checks, and console recovery.
 
 Once private SSH works, [run Telecast privately on Titan](docs/telecast.md).
+Then [serve Telecast over public HTTPS](docs/public-https.md) without retiring Fly.

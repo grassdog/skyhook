@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: sudo ./host/skyhook bootstrap | sudo ./host/skyhook lock \"\$SSH_CONNECTION\" | sudo ./host/skyhook telecast" >&2
+    echo "Usage: sudo ./host/skyhook bootstrap | sudo ./host/skyhook lock \"\$SSH_CONNECTION\" | sudo ./host/skyhook telecast | sudo ./host/skyhook proxy" >&2
     exit 2
 }
 
@@ -12,7 +12,7 @@ fail() {
 }
 
 case "${1:-}" in
-    bootstrap|telecast) [[ $# == 1 ]] || usage ;;
+    bootstrap|telecast|proxy) [[ $# == 1 ]] || usage ;;
     lock) [[ $# == 2 ]] || usage ;;
     *) usage ;;
 esac
@@ -78,5 +78,22 @@ case "$1" in
         fi
         systemctl daemon-reload
         systemctl start telecast.service
+        ;;
+    proxy)
+        if ! command -v caddy >/dev/null; then
+            apt-get update
+            apt-get install -y --no-upgrade caddy
+        fi
+
+        assets=$(dirname -- "${BASH_SOURCE[0]}")
+        config=/etc/caddy/Caddyfile
+        if ! cmp -s "$assets/Caddyfile" "$config"; then
+            caddy validate --config "$assets/Caddyfile" --adapter caddyfile
+            install -m644 "$assets/Caddyfile" "$config.new"
+            mv -fT "$config.new" "$config"
+        fi
+        systemctl enable --now caddy.service
+        # Do not force a reload when the running config already matches.
+        caddy reload --config "$config"
         ;;
 esac
