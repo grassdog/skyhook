@@ -66,8 +66,8 @@ See Telecast's [credentials guide](https://github.com/grassdog/telecast/blob/mai
 
 Run `sudo ./host/skyhook telecast` on Titan. It installs the systemd Quadlet and
 starts the container. It does not rebuild or pull the image, rewrite the env
-file, or restart an already-running service. The container uses host networking
-and Rails binds directly to `127.0.0.1:3000`; there is no Podman port forward.
+file, or restart an already-running service. Rails listens inside its own
+network namespace; Podman publishes it only to `127.0.0.1:3000` on Titan.
 
 Use Tailscale **Serve**, not Funnel, to give the browser a trusted HTTPS origin
 for Telecast's Secure session cookie. Enable MagicDNS and HTTPS certificates in
@@ -93,8 +93,9 @@ leave it in place on same-input Skyhook reruns.
    for HTTP 200 without bypassing certificate validation. In a browser, sign in
    and confirm the dashboard loads and stays signed in after a refresh. Do not
    publish a real post for this check.
-2. Confirm `sudo ss -ltnp 'sport = :3000'` on Titan shows only a listener on
-   `127.0.0.1:3000`. From outside the tailnet, verify connections to TCP/3000
+2. Confirm `curl -fsS http://127.0.0.1:3000/up` works on Titan and `sudo podman
+   port systemd-telecast 3000/tcp` reports `127.0.0.1:3000`. From outside the
+   tailnet, verify connections to TCP/3000
    and TCP/8443 fail on each of Titan's public IPv4 and IPv6 addresses. From
    the same device, request the private HTTPS URL directly: it must also fail.
    This checks for accidental Funnel exposure, which can bypass Titan's public
