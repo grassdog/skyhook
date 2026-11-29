@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ $EUID != 0 ]] || { echo 'Run as ray without sudo.' >&2; exit 1; }
+aliases=$HOME/.bash_aliases
+if [[ -L $aliases || ( -e $aliases && ( ! -f $aliases || ! -r $aliases ) ) ]]; then
+    echo "Expected $aliases to be absent or a readable regular file, not a symlink." >&2
+    exit 1
+fi
+
+marker='# Skyhook operator aliases'
+if [[ -f $aliases ]] && grep -Fxq -- "$marker" "$aliases"; then
+    exit 0
+fi
+
+{
+    # Keep existing content intact, including a last line without a newline.
+    if [[ -s $aliases ]]; then printf '\n\n'; fi
+    printf '%s\n' "$marker"
+    cat <<'BASH_ALIASES'
+# Common aliases
+alias l="ls --color=auto -ohF"
+alias ll="ls -alF"
+alias la="ls --color=auto -Al"
+alias v="nvim"
+
+# Git stuff
+alias gs="git status -s"
+alias gc="git commit -v"
+alias gap="git add -p"
+alias gpu="git push"
+alias gca="git commit -v -a"
+alias gpl="git pull --ff-only"
+alias gd="git diff"
+# End Skyhook operator aliases
+BASH_ALIASES
+} >> "$aliases"

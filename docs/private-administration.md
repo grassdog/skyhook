@@ -143,6 +143,29 @@ Host titan
 Use `ssh titan`. If SSH asks you to trust the host under its new name, check
 the fingerprint against the one you verified during bootstrap.
 
+### Set up Neovim and Bash aliases
+
+Copy `host/` from this Skyhook checkout as in the bootstrap steps, then connect
+over private SSH as `ray`. On Titan, run:
+
+```sh
+sudo ./host/install-neovim
+./host/install-bash-aliases
+nvim --version
+```
+
+Neovim setup skips the Debian package if it's already installed. Run the alias
+setup **without sudo**: it creates `~/.bash_aliases` or appends one marked block,
+leaving its existing contents and `~/.bashrc` untouched. Reruns don't duplicate
+or refresh the marked block. If you already define one of these names in
+`~/.bash_aliases`, the appended definition takes precedence. If the file is a
+symlink into your dotfiles, add the definitions there instead.
+
+Open a fresh interactive Bash session to load the aliases. Debian's default
+`~/.bashrc` sources `~/.bash_aliases`; if you use a custom startup file, make
+sure it does the same. Check with `alias v gpl`. The `gpl` alias runs
+`git pull --ff-only`, which refuses to merge divergent histories.
+
 ### Use Rex over the same SSH connection
 
 Install Rex on Titan using the vendor's [Linux instructions](https://www.superlogical.com/rex/docs/linux/installation).
