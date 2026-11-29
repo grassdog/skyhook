@@ -1,0 +1,6 @@
+[Network]
+NetworkName=telecast
+Subnet=10.208.53.0/24
+# Use the host's upstream resolvers directly; UFW can scope forwarded DNS to them.
+DisableDNS=true
+PodmanArgs=--interface-name=telecast0

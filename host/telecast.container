@@ -3,7 +3,7 @@ Image=localhost/telecast:titan
 Pull=never
 EnvironmentFile=/etc/skyhook/telecast.env
 # Keep the host listener private without sharing the host's network namespace.
-Network=bridge
+Network=telecast.network
 PublishPort=127.0.0.1:3000:3000
 User=1000:1000
 NoNewPrivileges=true

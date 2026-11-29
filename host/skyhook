@@ -71,11 +71,13 @@ case "$1" in
         podman image exists localhost/telecast:titan || fail 'Build localhost/telecast:titan as described in the Telecast runbook.'
 
         assets=$(dirname -- "${BASH_SOURCE[0]}")
-        unit=/etc/containers/systemd/telecast.container
-        if ! cmp -s "$assets/telecast.container" "$unit"; then
-            install -Dm644 "$assets/telecast.container" "$unit.new"
-            mv -fT "$unit.new" "$unit"
-        fi
+        for file in telecast.network telecast.container; do
+            unit=/etc/containers/systemd/$file
+            if ! cmp -s "$assets/$file" "$unit"; then
+                install -Dm644 "$assets/$file" "$unit.new"
+                mv -fT "$unit.new" "$unit"
+            fi
+        done
         systemctl daemon-reload
         systemctl start telecast.service
         ;;

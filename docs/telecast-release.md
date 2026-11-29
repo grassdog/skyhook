@@ -9,19 +9,18 @@ proxy, other apps, and `/etc/skyhook/telecast.env` are not changed by a release.
 ## Prepare Titan before enabling the workflow
 
 1. Start with healthy [Telecast](telecast.md) and [public HTTPS](public-https.md).
-   As `ray` over private SSH, copy the new `host` directory and run:
+   Follow the [dedicated bridge setup or migration](telecast.md#start-the-service-and-set-up-private-https)
+   first, including staging the UFW rules before starting or restarting the
+   container. Then, as `ray` over private SSH, install the release helper:
 
    ```sh
-   sudo ./host/skyhook telecast
    sudo ./host/skyhook telecast-release
    ```
 
-   On a Titan that previously ran Telecast using host networking, schedule a
-   brief maintenance window and run `sudo systemctl restart telecast.service`
-   once to activate the new network configuration. Verify the loopback mapping
-   with `sudo podman port systemd-telecast 3000/tcp`, check public and private
-   `/up`, and confirm `sudo skyhook-telecast-release status` reports the healthy
-   baseline before enabling deploys. Keep public TCP/22 and TCP/3000 closed.
+   Verify outbound GitHub HTTPS and the signed-in dashboard as well as public and private `/up`;
+   `/up` alone does not exercise GitHub. Confirm `sudo skyhook-telecast-release
+   status` reports the healthy baseline before enabling deploys. Keep public
+   TCP/22 and TCP/3000 closed.
 2. Generate a dedicated Ed25519 key for Actions, separate from `ray`'s key.
    With `sudoedit`, create `/var/lib/skyhook/telecast-deploy/.ssh/authorized_keys`
    as a root-owned `0644` file. Make the only line the following, replacing the
@@ -56,11 +55,26 @@ proxy, other apps, and `/etc/skyhook/telecast.env` are not changed by a release.
 ## Configure Telecast Actions
 
 Create a `titan` environment in `grassdog/telecast` restricted to `main`. Use a
-[Tailscale federated identity][wif] restricted to that repository and
-environment (GitHub OIDC subject `repo:grassdog/telecast:environment:titan`), with
-the Auth Keys write scope and only `tag:telecast-ci`. In the tailnet policy,
-grant that tag access only to Titan on TCP/22; verify it does not inherit a
-broader grant. Do not change `ray`'s private access or permit public SSH.
+[Tailscale federated identity][wif] with the GitHub Actions issuer
+(`https://token.actions.githubusercontent.com`), the Auth Keys write scope, and
+only `tag:telecast-ci`. Telecast uses GitHub's immutable OIDC subject format.
+Set the exact subject below. The legacy subject without the IDs was rejected
+with HTTP 403.
+
+```text
+repo:grassdog@74987/telecast@1327721443:environment:titan
+```
+
+If the repository changes, verify its `sub_claim_prefix` before configuring
+trust. For the current repository, run:
+
+```sh
+gh api repos/grassdog/telecast/actions/oidc/customization/sub --jq .sub_claim_prefix
+```
+
+In the tailnet policy, grant that tag access only to Titan on TCP/22; verify
+it does not inherit a broader grant. Do not change `ray`'s private access or
+permit public SSH.
 
 | Environment setting | Value |
 | --- | --- |
@@ -75,7 +89,8 @@ broader grant. Do not change `ray`'s private access or permit public SSH.
 1. Push a release to Telecast `main` after provisioning. Check the Titan job
    succeeds and its image digest matches `sudo skyhook-telecast-release status`
    on Titan via `ssh titan` as `ray`. Confirm private Serve and public HTTPS
-   `/up` both return 200. Confirm Fly is still reachable. Do not publish a post.
+   `/up` both return 200 and the signed-in dashboard loads. Confirm Fly is
+   still reachable. Do not publish a post.
 2. Verify the deploy identity denies a shell, forwarding, and any sudo
    command besides the argument-free release helper. For a non-disruptive
    failure check, run the job against a nonexistent digest in a controlled
