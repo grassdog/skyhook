@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+config="$HOME/.ssh/skyhook/config"
+[[ -f $config ]] || {
+    echo 'Run .agents/resume after configuring Titan access; see docs/orb-administration.md.' >&2
+    exit 1
+}
+exec ssh -F "$config" titan "$@"

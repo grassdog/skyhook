@@ -13,3 +13,23 @@ if ((${#missing[@]})); then
     sudo apt-get update
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confold "${missing[@]}"
 fi
+
+# Install only: authentication belongs in resume, never in a shared snapshot.
+if ! command -v tailscale >/dev/null; then
+    # shellcheck source=/dev/null
+    source /etc/os-release
+    repo=https://pkgs.tailscale.com/stable/debian
+    curl -fsSL "$repo/$VERSION_CODENAME.noarmor.gpg" |
+        sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
+    curl -fsSL "$repo/$VERSION_CODENAME.tailscale-keyring.list" |
+        sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null
+
+    # Prevent package installation from starting a daemon before activation.
+    sudo systemctl mask tailscaled.service
+    trap 'sudo systemctl unmask tailscaled.service' EXIT
+    sudo apt-get update
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tailscale
+    sudo systemctl unmask tailscaled.service
+    trap - EXIT
+    sudo systemctl disable --now tailscaled.service
+fi

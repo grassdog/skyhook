@@ -213,5 +213,7 @@ unshare -Urn bash -ec '/usr/sbin/nft -f host/ssh-guard.nft; /usr/sbin/nft -f hos
 ```
 
 An orb outside the tailnet can act as a public probe if its IP is allowed by the
-temporary provider rule. Do private login and sudo checks from your authorized
-device; the orb setup does not enroll the orb in your tailnet.
+temporary provider rule. For private SSH and provisioning, follow
+[Skyhook orb administration](orb-administration.md) to configure project-scoped
+Tailscale trust and a dedicated full-sudo SSH account. Setup only installs the
+client; the resume hook enrolls the orb after its project settings are supplied.

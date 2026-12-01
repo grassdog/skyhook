@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+set +x
+
+[[ ${AMP_ORB:-} == 1 ]] || exit 0
+
+settings=(SKYHOOK_TAILSCALE_CLIENT_ID SKYHOOK_TAILSCALE_AUDIENCE
+    SKYHOOK_TITAN_HOST SKYHOOK_TITAN_KNOWN_HOSTS SKYHOOK_TITAN_SSH_KEY)
+configured=false
+for name in "${settings[@]}"; do
+    [[ -z ${!name:-} ]] || configured=true
+done
+if ! "$configured"; then
+    echo 'Titan access is not configured; see docs/orb-administration.md.'
+    exit 0
+fi
+for name in "${settings[@]}"; do
+    if [[ -z ${!name:-} ]]; then
+        echo "Missing project setting: $name" >&2
+        exit 1
+    fi
+done
+
+# Use an IPv4 address so connecting does not require changing the orb's DNS.
+python3 - "$SKYHOOK_TITAN_HOST" <<'PY'
+import ipaddress
+import sys
+if ipaddress.IPv4Address(sys.argv[1]) not in ipaddress.IPv4Network('100.64.0.0/10'):
+    sys.exit('SKYHOOK_TITAN_HOST must be Titan\'s Tailscale IPv4 address')
+PY
+
+umask 077
+ssh_dir="$HOME/.ssh/skyhook"
+mkdir -p "$ssh_dir"
+chmod 700 "$ssh_dir"
+# Masked secret entry can flatten newlines; restore OpenSSH's ASCII armour.
+python3 - <<'PY' > "$ssh_dir/id_ed25519"
+import os
+import textwrap
+key = os.environ['SKYHOOK_TITAN_SSH_KEY'].strip()
+header = '-----BEGIN OPENSSH PRIVATE KEY-----'
+footer = '-----END OPENSSH PRIVATE KEY-----'
+if key.startswith(header) and key.endswith(footer):
+    body = ''.join(key[len(header):-len(footer)].split())
+    print(header, textwrap.fill(body, 70), footer, sep='\n')
+else:
+    print(key)
+PY
+printf '%s\n' "$SKYHOOK_TITAN_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+chmod 600 "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts"
+ssh-keygen -y -P '' -f "$ssh_dir/id_ed25519" > "$ssh_dir/id_ed25519.pub"
+ssh-keygen -F "$SKYHOOK_TITAN_HOST" -f "$ssh_dir/known_hosts" >/dev/null
+cat > "$ssh_dir/config" <<EOF
+Host titan
+    HostName $SKYHOOK_TITAN_HOST
+    User skyhook-agent
+    IdentityFile ~/.ssh/skyhook/id_ed25519
+    IdentitiesOnly yes
+    IdentityAgent none
+    UserKnownHostsFile ~/.ssh/skyhook/known_hosts
+    GlobalKnownHostsFile /dev/null
+    StrictHostKeyChecking yes
+    BatchMode yes
+    ForwardAgent no
+    ClearAllForwardings yes
+    ConnectTimeout 10
+EOF
+
+sudo install -d /etc/systemd/system/tailscaled.service.d
+sudo tee /etc/systemd/system/tailscaled.service.d/amp-orb.conf >/dev/null <<'EOF'
+[Service]
+Environment=TS_ASSUME_NETWORK_UP_FOR_TEST=true
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable tailscaled.service
+sudo systemctl restart tailscaled.service
+
+# Runtime-only token: do not persist it in the checkout or snapshot.
+token_file=$(mktemp /dev/shm/skyhook-oidc.XXXXXX)
+trap 'rm -f "$token_file"' EXIT
+amp orb id-token --audience "$SKYHOOK_TAILSCALE_AUDIENCE" \
+    --subject-scope project > "$token_file"
+sudo tailscale up \
+    --client-id="${SKYHOOK_TAILSCALE_CLIENT_ID}?ephemeral=true" \
+    --id-token="file:$token_file" \
+    --advertise-tags=tag:skyhook-orb \
+    --hostname="skyhook-${HOSTNAME}" \
+    --accept-dns=false --ssh=false --shields-up --timeout=30s
