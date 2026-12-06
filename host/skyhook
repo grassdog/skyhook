@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: sudo ./host/skyhook {bootstrap|telecast|telecast-release|grassfeed|grassfeed-release|proxy}' >&2
+    echo 'Usage: sudo ./host/skyhook {bootstrap|telecast|telecast-release|grassfeed|grassfeed-release|matter-mcp|matter-mcp-release|proxy}' >&2
     echo "       sudo ./host/skyhook lock \"\$SSH_CONNECTION\"" >&2
     exit 2
 }
@@ -13,7 +13,7 @@ fail() {
 }
 
 case "${1:-}" in
-    bootstrap|telecast|telecast-release|grassfeed|grassfeed-release|proxy) [[ $# == 1 ]] || usage ;;
+    bootstrap|telecast|telecast-release|grassfeed|grassfeed-release|matter-mcp|matter-mcp-release|proxy) [[ $# == 1 ]] || usage ;;
     lock) [[ $# == 2 ]] || usage ;;
     *) usage ;;
 esac
@@ -64,13 +64,18 @@ case "$1" in
         systemctl daemon-reload
         echo 'TCP/22 now requires tailscale0. Confirm a second private SSH login before closing this session.'
         ;;
-    telecast|grassfeed)
+    telecast|grassfeed|matter-mcp)
         app=$1
         env_file=/etc/skyhook/$app.env
         [[ -f $env_file && ! -L $env_file && $(stat -c '%u:%g:%a' "$env_file") == 0:0:600 ]] ||
             fail "Restore $env_file as a regular root:root file with mode 0600; see the $app runbook."
         command -v podman >/dev/null || fail "Install Podman as described in the $app runbook."
         podman image exists "localhost/$app:titan" || fail "Build localhost/$app:titan as described in the $app runbook."
+        if [[ $app == matter-mcp ]]; then
+            for secret in matter-token tunnel-key; do
+                podman secret exists "$secret" || fail "Provision the Podman secret $secret; see the $app runbook."
+            done
+        fi
 
         assets=$(dirname -- "${BASH_SOURCE[0]}")
         for file in "$app.network" "$app.container"; do
@@ -83,7 +88,7 @@ case "$1" in
         systemctl daemon-reload
         systemctl start "$app.service"
         ;;
-    telecast-release|grassfeed-release)
+    telecast-release|grassfeed-release|matter-mcp-release)
         app=${1%-release}
         assets=$(dirname -- "${BASH_SOURCE[0]}")
         user=$app-deploy

@@ -6,6 +6,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 case "${0##*/}" in
     skyhook-telecast-release) app=telecast; port=3000 ;;
     skyhook-grassfeed-release) app=grassfeed; port=3001 ;;
+    skyhook-matter-mcp-release) app=matter-mcp ;;
     *) echo 'Invoke the installed app-specific release command.' >&2; exit 1 ;;
 esac
 
@@ -18,9 +19,14 @@ container=systemd-$app
 fail() { echo "$app release: $*" >&2; exit 1; }
 image_id() { podman image inspect --format '{{.Id}}' "$1"; }
 running_id() { podman container inspect --format '{{if .State.Running}}{{.Image}}{{end}}' "$container"; }
+
 healthy() {
-    local status
-    status=$(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/up") && [[ $status == 200 ]]
+    if [[ $app == matter-mcp ]]; then
+        timeout --kill-after=1s 3s podman exec "$container" node /app/deploy/healthcheck.js
+    else
+        local status
+        status=$(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/up") && [[ $status == 200 ]]
+    fi
 }
 
 restart_and_check() {
@@ -64,7 +70,7 @@ flock -w 120 9 || fail "Another $app release is in progress."
 
 if [[ $operation == status ]]; then
     running=$(running_id)
-    healthy || fail 'The readiness endpoint did not return HTTP 200.'
+    healthy || fail 'The readiness check failed.'
     podman image inspect --format 'Running image: {{.Id}} {{.RepoDigests}}' "$running"
     exit 0
 fi

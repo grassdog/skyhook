@@ -12,3 +12,4 @@ See [Telecast releases](docs/telecast-release.md) for GitHub Actions deployment
 and rollback, or [recover Telecast after losing Titan](docs/telecast-recovery.md).
 
 [Grassfeed](docs/grassfeed.md) covers Titan deployment and how to verify the Fly cutover.
+[Matter MCP](docs/matter-mcp.md) covers the private tunnel's Quadlet cutover, releases, and recovery.

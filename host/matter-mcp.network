@@ -1,0 +1,5 @@
+[Network]
+NetworkName=matter-mcp
+Subnet=10.208.55.0/24
+DisableDNS=true
+PodmanArgs=--interface-name=matter-mcp0

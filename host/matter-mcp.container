@@ -1,0 +1,17 @@
+[Container]
+Image=localhost/matter-mcp:titan
+Pull=never
+EnvironmentFile=/etc/skyhook/matter-mcp.env
+Network=matter-mcp.network
+User=1000:1000
+Secret=matter-token,type=mount,uid=1000,gid=1000,mode=0400
+Secret=tunnel-key,type=mount,uid=1000,gid=1000,mode=0400
+NoNewPrivileges=true
+DropCapability=all
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
