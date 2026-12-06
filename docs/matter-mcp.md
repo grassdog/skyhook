@@ -109,15 +109,28 @@ or native fallback. Do not stop or restart Telecast or Grassfeed.
    to list five queue items through the existing ChatGPT plugin. Do not test
    writes without separate approval. If any gate fails, use native fallback.
 
-### Titan smoke-test limitation
+### Matter's AppArmor profile
 
-The combined offline smoke suite did not pass on Titan. In a private PID
-namespace, the harness identified the Matter child of its own test tunnel,
-but Titan's Podman/crun AppArmor confinement denied its `SIGKILL` (`EACCES`).
-The original run then hit a port conflict in the next case. A same-UID dummy
-process test reproduced the signal denial. The production tunnel client also
-logged AppArmor `SIGURG` denials; do not treat the confinement behavior as
-test-only or disable confinement to get a green smoke test.
+Keep Debian's AppArmor service enabled. Skyhook loads the dedicated enforcing
+`skyhook-matter-mcp` profile and installs it under `/etc/apparmor.d/` for boot.
+The profile keeps the Podman 0.62.2 default rules under a Matter-only name,
+adding only `exists`, `kill`, `term`, and `urg` for the exact stacked peer
+`crun//&skyhook-matter-mcp`. No other app uses this profile. Do not disable
+AppArmor, no-new-privileges, the default seccomp filter, or capability dropping.
+
+With the stock profile on Titan, a same-UID signal failed with `EACCES`, the
+combined offline smoke suite failed, and production logged `SIGURG` denials.
+This is the [crun profile-stacking mismatch](https://github.com/podman-container-tools/container-libs/issues/805).
+The dedicated profile passed all three offline cases with the actual image and
+mock tunnel; cross-profile signals, `SIGUSR1` within Matter's stack, and writes
+to a writable bind mounted under `/sys/devices` remained denied. The same bind
+was writable under `/tmp`. Recheck this profile against the vendor defaults
+after runtime upgrades; remove the override only after verifying a vendor fix.
+
+For policy rollback, restore the previous Matter Quadlet file (with its stock
+AppArmor profile selection), reload systemd and restart only `matter-mcp.service`.
+Do not unload the dedicated profile until the container using it has stopped.
+The stock profile stays enforcing, but its original signal denials will return.
 
 Production checks are separate: readiness, successful OpenAI polling, and
 a read-only Matter queue request over local stdio passed. `systemctl stop`

@@ -1,3 +1,7 @@
+[Unit]
+Requires=apparmor.service
+After=apparmor.service
+
 [Container]
 Image=localhost/matter-mcp:titan
 Pull=never
@@ -8,6 +12,7 @@ Secret=matter-token,type=mount,uid=1000,gid=1000,mode=0400
 Secret=tunnel-key,type=mount,uid=1000,gid=1000,mode=0400
 NoNewPrivileges=true
 DropCapability=all
+PodmanArgs=--security-opt=apparmor=skyhook-matter-mcp
 
 [Service]
 Restart=on-failure

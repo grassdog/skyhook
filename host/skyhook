@@ -71,13 +71,20 @@ case "$1" in
             fail "Restore $env_file as a regular root:root file with mode 0600; see the $app runbook."
         command -v podman >/dev/null || fail "Install Podman as described in the $app runbook."
         podman image exists "localhost/$app:titan" || fail "Build localhost/$app:titan as described in the $app runbook."
+        assets=$(dirname -- "${BASH_SOURCE[0]}")
         if [[ $app == matter-mcp ]]; then
             for secret in matter-token tunnel-key; do
                 podman secret exists "$secret" || fail "Provision the Podman secret $secret; see the $app runbook."
             done
+            profile=/etc/apparmor.d/skyhook-matter-mcp
+            systemctl is-enabled --quiet apparmor.service || fail 'Enable the host AppArmor service; see the Matter MCP runbook.'
+            apparmor_parser -r -K "$assets/matter-mcp.apparmor"
+            if ! cmp -s "$assets/matter-mcp.apparmor" "$profile"; then
+                install -m644 "$assets/matter-mcp.apparmor" "$profile.new"
+                mv -fT "$profile.new" "$profile"
+            fi
         fi
 
-        assets=$(dirname -- "${BASH_SOURCE[0]}")
         for file in "$app.network" "$app.container"; do
             unit=/etc/containers/systemd/$file
             if ! cmp -s "$assets/$file" "$unit"; then
