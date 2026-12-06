@@ -1,24 +1,20 @@
 # Run Matter MCP on Titan
 
 Matter MCP uses the existing owner-only OpenAI Secure MCP Tunnel. One container
-runs `tunnel-client`, which starts Matter MCP as a stdio child with writes enabled,
-matching the native service. It publishes no port and needs no Caddy, Tailscale
+runs `tunnel-client`, which starts Matter MCP as a stdio child with writes enabled.
+It publishes no port and needs no Caddy, Tailscale
 Serve, public DNS, or inbound firewall changes. Never run two clients for the
 same tunnel ID, even briefly.
 
-## Stage before the approved maintenance window
+## Stage a container installation
 
-Use [private operator SSH](private-administration.md). Keep `/opt/matter-mcp`,
-the native client, and all native config under `/etc/matter-mcp` intact. Pause
-any Matter deployment jobs and coordinate with other operators before cutover
-or native fallback. Do not stop or restart Telecast or Grassfeed.
+Use [private operator SSH](private-administration.md). The native service,
+runtime, and source backups were retired; recovery uses a container image.
+Preserve the credential and tunnel configuration files under `/etc/matter-mcp`
+and in `/etc/skyhook/matter-mcp.env`. Coordinate with other operators and pause
+Matter deployments before recovery. Do not stop or restart Telecast or Grassfeed.
 
-1. Record the native unit's `FragmentPath`, active/boot state and the client
-   and Node child PIDs. This procedure assumes the original unit is
-   `/etc/systemd/system/matter-mcp.service` and there are no drop-ins. If the
-   unit or its overrides differ, account for them before proceeding. Confirm
-   the owner can still read the Matter queue through ChatGPT.
-2. Pull the approved `linux/amd64` digest from the private
+1. For a fresh installation or recovery without local images, pull the approved `linux/amd64` digest from the private
    `ghcr.io/grassdog/matter-mcp` package and tag it locally. `DIGEST` is the
    approved `sha256:…` value, not the commit SHA. For the first approved
    publication, set the Matter MCP repository variable `TITAN_PUBLISH_ENABLED`
@@ -37,7 +33,7 @@ or native fallback. Do not stop or restart Telecast or Grassfeed.
    archive can instead be built on Titan with Podman as `localhost/matter-mcp:titan`.
    Record the source revision and local image ID; don't enable CI to bootstrap.
 
-3. Copy only the `CONTROL_PLANE_TUNNEL_ID` setting from the existing
+2. Copy only the `CONTROL_PLANE_TUNNEL_ID` setting from the existing
    `/etc/matter-mcp/tunnel.env` into a regular root-owned `0600` file at
    `/etc/skyhook/matter-mcp.env`. Create rootful Podman file secrets from
    the existing credential files, without printing their contents:
@@ -52,11 +48,11 @@ or native fallback. Do not stop or restart Telecast or Grassfeed.
    `/run/secrets/` files as UID/GID `1000:1000`, mode `0400`. Do not change the
    original files' permissions, regenerate the Matter token, or give runtime
    credentials to CI.
-4. Confirm `10.208.55.0/24` does not overlap Titan's routes, Podman networks,
+3. Confirm `10.208.55.0/24` does not overlap Titan's routes, Podman networks,
    or the tailnet. Stage persistent [bridge-scoped UFW rules](telecast.md#start-the-service-and-set-up-private-https):
    use `matter-mcp0`, `10.208.55.0/24`, the actual uplink and TCP/443, and allow
    TCP/UDP 53 only to the actual upstream resolvers. Do not change global
-   forwarding policy. To verify egress before cutover, install **only**
+   forwarding policy. To verify egress before activation, install **only**
    `host/matter-mcp.network` to `/etc/containers/systemd/`, reload systemd and
    start `matter-mcp-network.service`. Run a disposable container on that
    bridge with the image entrypoint overridden to `node`, **without** the env
@@ -64,24 +60,13 @@ or native fallback. Do not stop or restart Telecast or Grassfeed.
    `api.getmatter.com`. Unauthenticated HTTP error responses are fine for
    this check; no production polling or Matter write is needed.
 
-## Cut over and verify
+## Start and verify the Quadlet
 
-1. Stop and disable the native unit. Confirm it is inactive and its client
-   and Node child are gone. `pgrep -a -u matter-mcp` should report no processes
-   (exit `1`, not a lookup error). If anything is still running, stop here.
-
-   ```sh
-   sudo systemctl disable --now matter-mcp.service
-   sudo systemctl is-active matter-mcp.service
-   sudo pgrep -a -u matter-mcp
-   ```
-
-2. Move the original service file out of the systemd search path. Ensure the
-   backup path does not already exist. Merely disabling the native unit leaves
-   it in place to shadow the generated unit of the same name.
+1. Confirm no other client is polling the tunnel. On Titan, the old native
+   `/etc/systemd/system/matter-mcp.service` should not exist; a file at that
+   path would shadow the generated unit of the same name.
 
    ```sh
-   sudo mv /etc/systemd/system/matter-mcp.service /etc/matter-mcp/matter-mcp.service.native
    sudo ./host/skyhook matter-mcp
    sudo systemctl show -p FragmentPath -p SourcePath -p UnitFileState matter-mcp.service
    ```
@@ -89,9 +74,7 @@ or native fallback. Do not stop or restart Telecast or Grassfeed.
    Expect a fragment in `/run/systemd/generator/` with `SourcePath` set to
    `/etc/containers/systemd/matter-mcp.container`. Quadlet's `[Install]`
    enables it at boot; don't run `systemctl enable` on the generated unit.
-   Verify the native unit and its processes are gone before running the
-   installer. The temporary guards used for the initial cutover are gone.
-3. Check the running image against the approved digest, confirm `podman port`
+2. Check the running image against the approved digest, confirm `podman port`
    lists no mappings, and check the identity and file modes without reading
    secrets. Probe `/readyz` from inside the container via the image's script:
 
@@ -107,7 +90,8 @@ or native fallback. Do not stop or restart Telecast or Grassfeed.
    tunnel-client diagnostics (`/health/control-plane` on container loopback
    port `8080`; inspect the JSON, not just its HTTP status). Then ask the owner
    to list five queue items through the existing ChatGPT plugin. Do not test
-   writes without separate approval. If any gate fails, use native fallback.
+   writes without separate approval. If a release fails verification, use the
+   [container rollback](#release-and-roll-back-images) below.
 
 ### Matter's AppArmor profile
 
@@ -158,7 +142,7 @@ returns failure. Manual rollback uses the local `:previous` tag; repeating
 it does not flip forward. Keep both `:titan` and `:previous`. Verify polling
 and the ChatGPT read separately after a release or rollback.
 
-Keep activation manual until cutover and recovery are exercised. For a later
+Keep activation manual unless Actions deployment is separately approved. For a later
 approved Actions activation, follow the [Telecast release pattern](telecast-release.md#configure-telecast-actions)
 with the Matter repo's `titan` environment, a separate Tailscale OIDC identity
 for `tag:matter-mcp-ci` scoped to Titan TCP/22, a verified SSH host key, and a
@@ -170,41 +154,8 @@ The deploy job also requires a digest from the publish job.
 Only trusted Matter maintainers and its workflow should publish to the package:
 the released code can read Matter's runtime secrets.
 
-If credentials need rotation later, coordinate a maintenance window and maintain
-the native rollback files if that fallback is still supported. Replace the
+If credentials need rotation later, coordinate a maintenance window. Replace the
 corresponding Podman secret with `podman secret create --replace` from the
 protected replacement file, restart the Quadlet, and recheck polling and reads.
 Existing containers don't pick up replaced secrets. Matter allows only one
 active token; generating a replacement immediately invalidates the old one.
-
-## Native fallback
-
-If the cutover fails or container recovery is not viable, pause releases and
-first confirm `SourcePath` so you know which unit currently owns the name.
-Stop the Quadlet and verify that `systemd-matter-mcp` is no longer running
-before allowing native to start. If stop fails, resolve that first. Move the
-`.container` file out of Quadlet's search path and reload so it cannot start at
-boot. Leave the network, image and secrets staged for a later attempt.
-
-```sh
-sudo systemctl stop matter-mcp.service
-sudo podman ps --filter name=systemd-matter-mcp
-sudo mv /etc/containers/systemd/matter-mcp.container /etc/matter-mcp/matter-mcp.container.disabled
-sudo systemctl daemon-reload
-```
-
-Only once the container is stopped and the generated unit is gone, restore
-the original service file (don't overwrite an unexpected file) and reload it:
-
-```sh
-sudo mv /etc/matter-mcp/matter-mcp.service.native /etc/systemd/system/matter-mcp.service
-sudo systemctl daemon-reload
-sudo systemctl reset-failed matter-mcp.service
-sudo systemctl enable --now matter-mcp.service
-```
-
-Confirm the native fragment, active/boot state and one client, then repeat
-the ChatGPT queue read. If cutover failed before the native file was moved or
-before the `.container` file was installed, skip those moves as appropriate.
-Keep the native files until an approved boot and rollback check; their removal
-is separate work.
