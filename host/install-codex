@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ $EUID != 0 ]] || { echo 'Run as ray without sudo.' >&2; exit 1; }
+if command -v codex >/dev/null || [[ -x $HOME/.local/bin/codex ]]; then
+    exit 0
+fi
+
+installer=$(mktemp)
+trap 'rm -f "$installer"' EXIT
+curl -fsSL https://chatgpt.com/codex/install.sh -o "$installer"
+CODEX_NON_INTERACTIVE=1 sh "$installer"

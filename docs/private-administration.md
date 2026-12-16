@@ -143,16 +143,23 @@ Host titan
 Use `ssh titan`. If SSH asks you to trust the host under its new name, check
 the fingerprint against the one you verified during bootstrap.
 
-### Set up Neovim and Bash aliases
+### Set up Neovim, Codex and Bash aliases
 
 Copy `host/` from this Skyhook checkout as in the bootstrap steps, then connect
 over private SSH as `ray`. On Titan, run:
 
 ```sh
 sudo ./host/install-neovim
+./host/install-codex
 ./host/install-bash-aliases
 nvim --version
 ```
+
+Run Codex setup **without sudo**. It skips an existing `codex` on `PATH` or in
+`~/.local/bin`. Otherwise, OpenAI's standalone installer installs the CLI in
+`~/.local/bin` and adds that directory to your shell's `PATH` if needed.
+In a fresh SSH session, check `codex --version` and run `codex login --device-auth`
+to sign in from another device.
 
 Neovim setup skips the Debian package if it's already installed. Run the alias
 setup **without sudo**: it creates `~/.bash_aliases` or appends one marked block,
